@@ -1124,3 +1124,60 @@ class Glovebox(UserDetail, UserRemark):
     class Meta:
         verbose_name = "Glovebox"
         verbose_name_plural = "Glovebox"
+
+
+class ImpedanceAnalyzer(UserDetail, UserRemark):
+    PERMITTIVITY = "Permittivity"
+
+    sample_code = models.CharField(max_length=75)
+    sample_type = models.CharField(max_length=75)
+    measurement_required = models.CharField(
+        max_length=25,
+        choices=[
+            ("Impedance Magnitude (Z)", "Impedance Magnitude (Z)"),
+            ("Phase (θ)", "Phase (θ)"),
+            (PERMITTIVITY, PERMITTIVITY),
+        ],
+    )
+    frequency_range_start = models.FloatField(validators=[MinValueValidator(0)])
+    frequency_range_end = models.FloatField()
+    excitation_voltage = models.FloatField(validators=[MinValueValidator(0)])
+    dc_bias = models.FloatField(null=True, blank=True)
+    sample_area = models.FloatField(
+        null=True, blank=True, validators=[MinValueValidator(0)]
+    )
+    sample_thickness = models.FloatField(
+        null=True, blank=True, validators=[MinValueValidator(0)]
+    )
+    impedance_range_start = models.FloatField(validators=[MinValueValidator(0)])
+    impedance_range_end = models.FloatField()
+
+    def clean(self):
+        errors = {}
+        # A start equal to the end is a single fixed value.
+        if (
+            self.frequency_range_start is not None
+            and self.frequency_range_end is not None
+            and self.frequency_range_end < self.frequency_range_start
+        ):
+            errors["frequency_range_end"] = (
+                "Frequency range end cannot be less than frequency range start."
+            )
+        if (
+            self.impedance_range_start is not None
+            and self.impedance_range_end is not None
+            and self.impedance_range_end < self.impedance_range_start
+        ):
+            errors["impedance_range_end"] = (
+                "Impedance range end cannot be less than impedance range start."
+            )
+        if self.measurement_required == self.PERMITTIVITY:
+            for field in ("sample_area", "sample_thickness"):
+                if getattr(self, field) is None:
+                    errors[field] = "Required for permittivity measurements."
+        if errors:
+            raise ValidationError(errors)
+
+    class Meta:
+        verbose_name = "Solartron 1260 Impedance / Gain-Phase Analyzer"
+        verbose_name_plural = "Solartron 1260 Impedance / Gain-Phase Analyzer"

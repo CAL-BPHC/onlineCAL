@@ -42,6 +42,7 @@ from .requests import (
     HighPressureBatchReactor,
     HighPressureFlowReactor,
     HighPressureGasAdsorption,
+    ImpedanceAnalyzer,
     InSituFTIR,
     KeithleySourceMeter,
     NanoDrop,
