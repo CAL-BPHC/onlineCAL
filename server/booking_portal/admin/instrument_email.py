@@ -1,7 +1,11 @@
 from django import forms
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
 from django.db.models import Count, Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
+from django.urls import path
 
 from booking_portal.mail import queue_bcc_emails
 from booking_portal.models import Instrument, InstrumentEmail
@@ -70,6 +74,7 @@ class InstrumentEmailForm(forms.ModelForm):
 
 class InstrumentEmailAdmin(admin.ModelAdmin):
     form = InstrumentEmailForm
+    change_form_template = "admin/instrument_email_change_form.html"
     list_display = ("subject", "instrument", "recipients", "sent_by", "date")
     list_filter = ("instrument",)
     search_fields = ("subject", "text")
@@ -87,6 +92,24 @@ class InstrumentEmailAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def get_urls(self):
+        return [
+            path(
+                "recipients/<int:instrument_id>/",
+                self.admin_site.admin_view(self.recipients_view),
+                name="booking_portal_instrumentemail_recipients",
+            ),
+        ] + super().get_urls()
+
+    def recipients_view(self, request, instrument_id):
+        """The addresses an email for the instrument would go to, to copy."""
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        instrument = get_object_or_404(Instrument, pk=instrument_id)
+        return HttpResponse(
+            ", ".join(recipients_of(instrument)), content_type="text/plain"
+        )
 
     def save_model(self, request, obj, form, change):
         obj.sent_by = request.user

@@ -164,3 +164,32 @@ class InstrumentEmailTestCase(TestCase):
         sent.refresh_from_db()
         self.assertEqual((sent.subject, sent.instrument), ("Hi", self.fesem))
         self.assertEqual(client.get(f"{url}change/").status_code, 200)
+
+    def test_staff_can_copy_the_addresses_an_email_would_go_to(self):
+        response = self.client_for(self.lab_assistant).get(
+            f"/admin/booking_portal/instrumentemail/recipients/{self.fesem.pk}/"
+        )
+
+        self.assertEqual(
+            response.content.decode(),
+            ", ".join(sorted(student.email for student in self.trained)),
+        )
+
+    def test_no_one_else_can_copy_the_addresses(self):
+        response = self.client_for(self.faculty).get(
+            f"/admin/booking_portal/instrumentemail/recipients/{self.fesem.pk}/"
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn(self.trained[0].email, response.content.decode())
+
+    def test_the_copy_button_is_on_the_send_form_only(self):
+        client = self.client_for(self.lab_assistant)
+        self.send(self.lab_assistant)
+        sent = InstrumentEmail.objects.get()
+
+        self.assertContains(client.get(ADD_URL), 'id="copy-emails"')
+        self.assertNotContains(
+            client.get(f"/admin/booking_portal/instrumentemail/{sent.pk}/change/"),
+            'id="copy-emails"',
+        )

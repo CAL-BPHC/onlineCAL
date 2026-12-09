@@ -1,0 +1,41 @@
+{% extends "admin/change_form.html" %}
+
+{% block after_field_sets %}
+  {{ block.super }}
+  {% if add %}
+    <div class="form-row">
+      <button type="button" class="button" id="copy-emails"
+              data-url="{% url 'admin:booking_portal_instrumentemail_recipients' 0 %}">Copy email addresses</button>
+      <span id="copy-emails-status" class="help">Copies the addresses of the students who can book the chosen instrument.</span>
+      <textarea id="copy-emails-list" rows="4" readonly hidden style="width: 100%; box-sizing: border-box; margin-top: 8px;"></textarea>
+    </div>
+    <script>
+      document.getElementById("copy-emails").addEventListener("click", async (event) => {
+        const instrument = document.getElementById("id_instrument").value;
+        const status = document.getElementById("copy-emails-status");
+        const list = document.getElementById("copy-emails-list");
+        list.hidden = true;
+        if (!instrument) {
+          status.textContent = "Choose an instrument first.";
+          return;
+        }
+        const response = await fetch(event.target.dataset.url.replace("/0/", `/${instrument}/`));
+        const emails = await response.text();
+        const count = emails ? emails.split(", ").length : 0;
+        if (!response.ok || count === 0) {
+          status.textContent = response.ok ? "No student can book this instrument yet." : "Could not load the addresses.";
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(emails);
+          status.textContent = `Copied ${count} email addresses.`;
+        } catch {
+          list.value = emails;
+          list.hidden = false;
+          list.select();
+          status.textContent = `Copy the ${count} email addresses below.`;
+        }
+      });
+    </script>
+  {% endif %}
+{% endblock %}
