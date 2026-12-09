@@ -28,10 +28,7 @@ def recipients_of(instrument):
 def queue_instrument_emails(instrument_email):
     """Queue the email for its instrument's students; returns how many it reaches."""
     recipients = recipients_of(instrument_email.instrument)
-    context = {
-        "message": instrument_email.text,
-        "instrument": instrument_email.instrument,
-    }
+    context = {"message": instrument_email.text}
     queue_bcc_emails(
         recipients,
         subject=instrument_email.subject,
