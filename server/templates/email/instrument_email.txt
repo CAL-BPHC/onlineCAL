@@ -1,0 +1,7 @@
+{% extends 'email/base.txt' %}
+
+{% block greeting %}{% endblock %}
+
+{% block message %}{% autoescape off %}{{ message }}
+
+You are receiving this email because you can book {{ instrument }} on OnlineCIF.{% endautoescape %}{% endblock %}

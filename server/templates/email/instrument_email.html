@@ -1,0 +1,7 @@
+{% extends 'email/base.html' %}
+
+{% block greeting %}{% endblock %}
+
+{% block message %}{{ message|urlize|linebreaksbr }}<br><br>
+  <small>You are receiving this email because you can book {{ instrument }} on OnlineCIF.</small>
+{% endblock %}

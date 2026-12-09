@@ -10,6 +10,7 @@ class EmailModel(models.Model):
     BOOKING_REJECTED = "booking_rejected"
     BOOKING_CANCELLED = "booking_cancelled"
     NEW_ANNOUNCEMENT = "new_announcement"
+    INSTRUMENT_EMAIL = "instrument_email"
     WELCOME = "welcome"
     OTHER = "other"
 
@@ -22,6 +23,7 @@ class EmailModel(models.Model):
         (BOOKING_REJECTED, "Lab Booking Rejected"),
         (BOOKING_CANCELLED, "Lab Booking Cancelled"),
         (NEW_ANNOUNCEMENT, "New Announcement Created on CIF Portal"),
+        (INSTRUMENT_EMAIL, "Email to Students of an Instrument"),
         (WELCOME, "Welcome to OnlineCIF!"),
         (OTHER, "Other"),
     ]
