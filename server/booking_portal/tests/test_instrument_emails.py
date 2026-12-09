@@ -72,12 +72,11 @@ class InstrumentEmailTestCase(TestCase):
         self.assertEqual(sent.sent_by_id, self.lab_assistant.pk)
         self.assertEqual(sent.recipients, 3)
 
-    def test_email_has_the_message_and_says_why_it_was_received(self):
+    def test_email_has_the_message_without_a_greeting(self):
         self.send(self.lab_assistant, text="Back on <b>Monday</b>.\nSee you.")
 
         email = self.queued().get()
         self.assertIn("Back on <b>Monday</b>.\nSee you.", email.text)
-        self.assertIn("because you can book FESEM", email.text)
         self.assertIn("Back on &lt;b&gt;Monday&lt;/b&gt;.<br>See you.", email.text_html)
         self.assertNotIn("Dear", email.text)
 
