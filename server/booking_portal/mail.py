@@ -1,11 +1,38 @@
 from django.core.mail import EmailMultiAlternatives, get_connection
 
+from .models.email import EmailModel
+
 # Gmail accepts at most 100 recipients (To + Cc + Bcc combined) on a message
 # sent over SMTP: https://knowledge.workspace.google.com/admin/gmail/gmail-sending-limits-in-google-workspace
 MAX_RECIPIENTS_PER_EMAIL = 100
 
 # "To" header used on BCC-only emails so they don't go out with an empty header.
 UNDISCLOSED_RECIPIENTS = "undisclosed-recipients:;"
+
+
+def queue_bcc_emails(recipients, subject, text, text_html, email_type):
+    """
+    Queue the same email for many recipients.
+
+    The email body is the same for everyone, so instead of one email per user
+    we queue one email per batch of recipients, with the recipients in BCC.
+    This keeps a mass email well within Gmail's daily message quota.
+    Returns the number of emails queued.
+    """
+    emails = [
+        EmailModel(
+            receiver=None,
+            bcc=",".join(recipients[start : start + MAX_RECIPIENTS_PER_EMAIL]),
+            subject=subject,
+            text=text,
+            text_html=text_html,
+            sent=False,
+            email_type=email_type,
+        )
+        for start in range(0, len(recipients), MAX_RECIPIENTS_PER_EMAIL)
+    ]
+    EmailModel.objects.bulk_create(emails)
+    return len(emails)
 
 
 def send_mass_html_mail(

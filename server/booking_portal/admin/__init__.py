@@ -15,6 +15,7 @@ from ..models import (
     Faculty,
     FacultyRequest,
     Instrument,
+    InstrumentEmail,
     LabAssistant,
     Slot,
     Student,
@@ -25,6 +26,7 @@ from ..models.instrument.requests import *
 from .announcement import AnnouncementAdmin
 from .email import EmailAdmin
 from .instrument import InstrumentAdmin
+from .instrument_email import InstrumentEmailAdmin
 from .request import FacultyRequestAdmin, RequestAdmin
 from .slot import SlotAdmin
 from .user import (
@@ -106,4 +108,5 @@ admin.site.register(InSituFTIR)
 admin.site.register(Glovebox)
 admin.site.register(ImpedanceAnalyzer)
 admin.site.register(Announcement, AnnouncementAdmin)
+admin.site.register(InstrumentEmail, InstrumentEmailAdmin)
 admin.site.register(BalanceTopUpLog, BalanceTopUpLogAdmin)
