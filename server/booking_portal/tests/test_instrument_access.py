@@ -210,7 +210,7 @@ class InstrumentAccessPageTestCase(TestCase):
                 missed = ({"Asha Rao", "Ravi Kumar"} - {found}).pop()
                 self.assertContains(response, found)
                 self.assertNotContains(response, missed)
-                self.assertContains(response, "1 student match the filters")
+                self.assertContains(response, "1 student matches the filters")
 
     def test_filters_narrow_each_other(self):
         self.make_filter_fixtures()
@@ -388,10 +388,25 @@ class InstrumentAccessPageTestCase(TestCase):
         for i in range(30):
             StudentFactory(name=f"Batch {i:02}")
 
-        response = self.client.get(ACCESS_URL, {"student": "batch"})
+        filtered = self.client.get(ACCESS_URL, {"student": "batch"})
+        everyone = self.client.get(ACCESS_URL)
 
-        self.assertContains(response, 'id="tick-all-matching"')
-        self.assertContains(response, 'data-total="30"')
+        self.assertContains(filtered, "Tick all 30 matching students")
+        self.assertContains(filtered, "All 30 matching students ticked")
+        total = everyone.context["page_obj"].paginator.count
+        self.assertContains(everyone, f"Tick all {total} students")
+
+    def test_out_of_date_filters_never_change_every_student(self):
+        StudentFactory(name="Batch 01")
+
+        response = self.client.post(
+            f"{ACCESS_URL}?instrument=999999",
+            {"all_matching": "1", "instrument": self.ftir.pk, "action": "assign"},
+            follow=True,
+        )
+
+        self.assertContains(response, "The filters are out of date. Filter again.")
+        self.assertFalse(self.ftir.students.exists())
 
     def test_nothing_ticked_changes_nothing(self):
         response = self.client.post(

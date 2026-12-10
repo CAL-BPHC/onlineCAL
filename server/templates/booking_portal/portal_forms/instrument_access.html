@@ -14,22 +14,22 @@
   <form method="get" class="border rounded bg-light px-3 pt-3 mb-3">
     <div class="form-row align-items-end">
       <div class="col-lg-3 col-md-6 mb-3">
-        <label class="small font-weight-bold mb-1" for="{{ form.student.id_for_label }}">Student</label>
+        <label class="font-weight-bold mb-1" for="{{ form.student.id_for_label }}">Student</label>
         {{ form.student }}
       </div>
       <div class="col-lg-2 col-md-6 mb-3">
-        <label class="small font-weight-bold mb-1" for="{{ form.supervisor.id_for_label }}">Supervisor</label>
+        <label class="font-weight-bold mb-1" for="{{ form.supervisor.id_for_label }}">Supervisor</label>
         {{ form.supervisor }}
       </div>
       <div class="col-lg-2 col-md-6 mb-3">
-        <label class="small font-weight-bold mb-1" for="{{ form.department.id_for_label }}">Department</label>
+        <label class="font-weight-bold mb-1" for="{{ form.department.id_for_label }}">Department</label>
         {{ form.department }}
       </div>
       <div class="col-lg-3 col-md-6 mb-3">
-        <label class="small font-weight-bold mb-1" for="instrument-filter-toggle">Can book any of</label>
+        <label class="font-weight-bold mb-1" for="instrument-filter-toggle">Can book any of</label>
         <div class="dropdown" id="instrument-filter">
           <button type="button" id="instrument-filter-toggle" class="custom-select text-left text-truncate" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Any instrument</button>
-          <div class="dropdown-menu w-100 py-2" onclick="event.stopPropagation()">
+          <div class="dropdown-menu w-100 py-2">
             <div class="px-2 pb-2">
               <input type="search" class="form-control" placeholder="Find an instrument" aria-label="Find an instrument">
             </div>
@@ -56,33 +56,39 @@
     {% csrf_token %}
     <input type="hidden" name="all_matching" id="all-matching" value="">
 
-    <div class="border rounded-top bg-white px-3 py-2 d-flex flex-wrap align-items-center justify-content-between" style="min-height: 3.5rem;">
-      <div id="results-summary" class="d-flex flex-wrap align-items-center justify-content-between w-100">
-        <span class="text-muted">
-          {{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}{% if filtered %} match the filters{% endif %}
-        </span>
-        {% if page_obj.paginator.count %}
-          <a class="btn btn-outline-success" href="{% url 'instrument_access_download' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Download CSV</a>
-        {% endif %}
+    {% with total=page_obj.paginator.count %}
+    <div class="border rounded-top bg-white px-3 py-2">
+      <div id="results-summary">
+        <div class="d-flex flex-wrap align-items-center justify-content-between">
+          <span class="text-muted my-2">
+            {{ total }} student{{ total|pluralize }}{% if filtered %} match{{ total|pluralize:"es," }} the filters{% endif %}
+          </span>
+          {% if total %}
+            <a class="btn btn-outline-success" href="{% url 'instrument_access_download' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Download CSV</a>
+          {% endif %}
+        </div>
       </div>
-      <div id="selection-bar" class="flex-wrap align-items-center justify-content-between w-100" hidden data-total="{{ page_obj.paginator.count }}">
-        <span class="mr-3 my-1">
-          <strong id="ticked-count"></strong>
-          <a href="#" id="tick-all-matching" class="ml-2" hidden></a>
-          <a href="#" id="untick-all" class="ml-2">Untick all</a>
-        </span>
-        <span class="d-flex align-items-center my-1">
-          <select name="instrument" class="custom-select" style="width: 18rem;" required aria-label="Instrument for the ticked students">
-            <option value="">Choose an instrument</option>
-            {% for instrument in instruments %}
-              <option value="{{ instrument.pk }}">{{ instrument }}</option>
-            {% endfor %}
-          </select>
-          <button type="submit" name="action" value="assign" class="btn btn-primary ml-2">Assign</button>
-          <button type="submit" name="action" value="revoke" class="btn btn-outline-danger ml-2">Revoke</button>
-        </span>
+      <div id="selection-bar" hidden>
+        <div class="d-flex flex-wrap align-items-center justify-content-between">
+          <span class="mr-3 my-2">
+            <strong id="ticked-count" data-all="All {{ total }}{% if filtered %} matching{% endif %} students ticked"></strong>
+            <a href="#" id="tick-all-matching" class="ml-2" hidden>Tick all {{ total }}{% if filtered %} matching{% endif %} students</a>
+            <a href="#" id="untick-all" class="ml-2">Untick all</a>
+          </span>
+          <span class="d-flex align-items-center">
+            <select name="instrument" class="custom-select" style="width: 18rem;" required aria-label="Instrument for the ticked students">
+              <option value="">Choose an instrument</option>
+              {% for instrument in instruments %}
+                <option value="{{ instrument.pk }}">{{ instrument }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" name="action" value="assign" class="btn btn-primary ml-2">Assign</button>
+            <button type="submit" name="action" value="revoke" class="btn btn-outline-danger ml-2">Revoke</button>
+          </span>
+        </div>
       </div>
     </div>
+    {% endwith %}
 
     <div class="table-responsive border border-top-0 rounded-bottom bg-white">
       <table class="table table-hover mb-0">
@@ -130,9 +136,7 @@
 
   {% if page_obj.paginator.count %}
     <div class="d-flex flex-wrap align-items-center justify-content-between mt-3">
-      <span class="text-muted my-1">
-        Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} student{{ page_obj.paginator.count|pluralize }}
-      </span>
+      {% include 'booking_portal/portal_forms/_page_count.html' with noun='student' %}
       {% if page_obj.has_other_pages %}
         <nav aria-label="Page Navigation">
           <ul class="pagination mb-0">
@@ -162,25 +166,23 @@
     const selection = document.getElementById("selection-bar");
     const count = document.getElementById("ticked-count");
     const tickAllMatching = document.getElementById("tick-all-matching");
-    const allMatchingInput = document.getElementById("all-matching");
-    const total = Number(selection.dataset.total);
-    let allMatching = false;
+    const allMatching = document.getElementById("all-matching");
+    const total = {{ page_obj.paginator.count }};
+    const tickedCount = () => boxes.filter((box) => box.checked).length;
 
     const sync = () => {
-      const ticked = boxes.filter((box) => box.checked).length;
-      if (ticked < boxes.length) allMatching = false;
-      allMatchingInput.value = allMatching ? "1" : "";
+      const ticked = tickedCount();
+      // a whole page must be ticked to stretch it over every page
+      if (ticked < boxes.length) allMatching.value = "";
+      tickAll.disabled = !boxes.length;
       tickAll.checked = ticked > 0 && ticked === boxes.length;
       tickAll.indeterminate = ticked > 0 && ticked < boxes.length;
       summary.hidden = ticked > 0;
-      summary.classList.toggle("d-flex", ticked === 0);
       selection.hidden = ticked === 0;
-      selection.classList.toggle("d-flex", ticked > 0);
-      count.textContent = allMatching
-        ? `All ${total} matching students ticked`
+      count.textContent = allMatching.value
+        ? count.dataset.all
         : `${ticked} student${ticked === 1 ? "" : "s"} ticked`;
-      tickAllMatching.hidden = allMatching || ticked < boxes.length || total <= boxes.length;
-      tickAllMatching.textContent = `Tick all ${total} matching students`;
+      tickAllMatching.hidden = Boolean(allMatching.value) || ticked < boxes.length || total <= boxes.length;
     };
     const setAll = (checked) => {
       boxes.forEach((box) => (box.checked = checked));
@@ -191,22 +193,22 @@
     boxes.forEach((box) => box.addEventListener("change", sync));
     tickAllMatching.addEventListener("click", (event) => {
       event.preventDefault();
-      allMatching = true;
+      allMatching.value = "1";
       sync();
     });
     document.getElementById("untick-all").addEventListener("click", (event) => {
       event.preventDefault();
-      allMatching = false;
       setAll(false);
     });
     form.addEventListener("submit", (event) => {
-      const revoke = event.submitter && event.submitter.value === "revoke";
+      const revoke = event.submitter.value === "revoke";
       const instrument = form.elements.instrument.selectedOptions[0].text;
-      const students = allMatching ? total : boxes.filter((box) => box.checked).length;
+      const students = allMatching.value ? total : tickedCount();
+      const plural = students === 1 ? "" : "s";
       const question = revoke
-        ? `Revoke ${instrument} from ${students} student${students === 1 ? "" : "s"}?`
-        : `Assign ${instrument} to ${students} students?`;
-      if ((revoke || allMatching) && !confirm(question)) event.preventDefault();
+        ? `Revoke ${instrument} from ${students} student${plural}?`
+        : `Assign ${instrument} to ${students} student${plural}?`;
+      if ((revoke || allMatching.value) && !confirm(question)) event.preventDefault();
     });
     // also once the browser has restored ticks on going back to the page
     window.addEventListener("pageshow", sync);
@@ -217,7 +219,8 @@
   (() => {
     const filter = document.getElementById("instrument-filter");
     const toggle = document.getElementById("instrument-filter-toggle");
-    const options = [...filter.querySelectorAll("label")];
+    const menu = filter.querySelector(".dropdown-menu");
+    const options = [...menu.querySelectorAll("label")];
     const label = () => {
       const chosen = options.filter((option) => option.querySelector("input").checked);
       toggle.textContent = !chosen.length
@@ -226,7 +229,9 @@
           ? chosen.map((option) => option.textContent.trim()).join(", ")
           : `${chosen.length} instruments`;
     };
-    filter.querySelector("input[type=search]").addEventListener("input", (event) => {
+    // keep the menu open while ticking
+    menu.addEventListener("click", (event) => event.stopPropagation());
+    menu.querySelector("input[type=search]").addEventListener("input", (event) => {
       const term = event.target.value.toLowerCase();
       options.forEach((option) => {
         option.hidden = !option.textContent.toLowerCase().includes(term);

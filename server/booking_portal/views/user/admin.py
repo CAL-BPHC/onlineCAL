@@ -188,11 +188,19 @@ def instrument_access(request):
     """
     if request.method == "POST":
         form = BulkInstrumentAccessForm(request.POST)
-        if form.is_valid():
+        # the page posts to its own address, filters included
+        filters = StudentSearchForm(request.GET)
+        if not form.is_valid():
+            messages.error(
+                request, "Tick at least one student and choose an instrument."
+            )
+        elif form.cleaned_data["all_matching"] and not filters.is_valid():
+            # never fall back to every student
+            messages.error(request, "The filters are out of date. Filter again.")
+        else:
             instrument = form.cleaned_data["instrument"]
             if form.cleaned_data["all_matching"]:
-                # the page posts to its own address, filters included
-                students = list(filtered_students(StudentSearchForm(request.GET)))
+                students = list(filtered_students(filters))
             else:
                 students = form.cleaned_data["students"]
             ticked = f"{len(students)} student{pluralize(len(students))}"
@@ -202,10 +210,6 @@ def instrument_access(request):
             else:
                 instrument.students.remove(*students)
                 messages.success(request, f"{ticked} can no longer book {instrument}.")
-        else:
-            messages.error(
-                request, "Tick at least one student and choose an instrument."
-            )
         return redirect(request.get_full_path())
 
     form = StudentSearchForm(request.GET)

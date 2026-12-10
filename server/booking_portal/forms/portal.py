@@ -51,7 +51,7 @@ class StudentSearchForm(forms.Form):
     supervisor = forms.CharField(required=False)
     department = forms.CharField(required=False)
     instrument = forms.ModelMultipleChoiceField(
-        queryset=Instrument.objects.order_by("name"),
+        queryset=Instrument.objects.all(),
         required=False,
         widget=forms.CheckboxSelectMultiple(attrs={"class": "mr-2"}),
     )
