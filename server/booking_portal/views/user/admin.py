@@ -232,7 +232,8 @@ def instrument_access(request):
 @user_passes_test(permissions.is_portal_admin)
 def instrument_access_download(request):
     """The filtered students of the instrument access page, as a spreadsheet."""
-    students = filtered_students(StudentSearchForm(request.GET))
+    form = StudentSearchForm(request.GET)
+    students = filtered_students(form)
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = (
         f'attachment; filename="Instrument access {localdate()}.csv"'
@@ -240,6 +241,9 @@ def instrument_access_download(request):
     # A byte order mark, so Excel reads names as UTF-8
     response.write("\ufeff")
     writer = csv.writer(response)
+    applied = form.applied() if form.is_valid() else []
+    writer.writerow(["Filters applied", *(applied or ["None (every active student)"])])
+    writer.writerow([])
     writer.writerow(
         [
             "Student",

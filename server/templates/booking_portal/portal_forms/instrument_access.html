@@ -14,19 +14,19 @@
   <form method="get" class="border rounded bg-light px-3 pt-3 mb-3">
     <div class="form-row align-items-end">
       <div class="col-lg-3 col-md-6 mb-3">
-        <label class="font-weight-bold mb-1" for="{{ form.student.id_for_label }}">Student</label>
+        <label class="font-weight-bold mb-1" for="{{ form.student.id_for_label }}">{{ form.student.label }}</label>
         {{ form.student }}
       </div>
       <div class="col-lg-2 col-md-6 mb-3">
-        <label class="font-weight-bold mb-1" for="{{ form.supervisor.id_for_label }}">Supervisor</label>
+        <label class="font-weight-bold mb-1" for="{{ form.supervisor.id_for_label }}">{{ form.supervisor.label }}</label>
         {{ form.supervisor }}
       </div>
       <div class="col-lg-2 col-md-6 mb-3">
-        <label class="font-weight-bold mb-1" for="{{ form.department.id_for_label }}">Department</label>
+        <label class="font-weight-bold mb-1" for="{{ form.department.id_for_label }}">{{ form.department.label }}</label>
         {{ form.department }}
       </div>
       <div class="col-lg-3 col-md-6 mb-3">
-        <label class="font-weight-bold mb-1" for="instrument-filter-toggle">Can book any of</label>
+        <label class="font-weight-bold mb-1" for="instrument-filter-toggle">{{ form.instrument.label }}</label>
         <div class="dropdown" id="instrument-filter">
           <button type="button" id="instrument-filter-toggle" class="custom-select text-left text-truncate" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Any instrument</button>
           <div class="dropdown-menu w-100 py-2">

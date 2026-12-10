@@ -53,6 +53,7 @@ class StudentSearchForm(forms.Form):
     instrument = forms.ModelMultipleChoiceField(
         queryset=Instrument.objects.all(),
         required=False,
+        label="Can book any of",
         widget=forms.CheckboxSelectMultiple(attrs={"class": "mr-2"}),
     )
 
@@ -72,6 +73,18 @@ class StudentSearchForm(forms.Form):
         # several at once, so a group trained together can be ticked together
         terms = (term.strip() for term in self.cleaned_data["student"].split(","))
         return [term for term in terms if term]
+
+    def applied(self):
+        """Each filled-in filter as "Label: value", to say what a list is of"""
+        applied = []
+        for name, value in self.cleaned_data.items():
+            if name == "student":
+                value = ", ".join(value)
+            elif name == "instrument":
+                value = ", ".join(instrument.name for instrument in value)
+            if value:
+                applied.append(f"{self[name].label}: {value}")
+        return applied
 
     def filter(self, students):
         """The students that match every filled-in filter"""

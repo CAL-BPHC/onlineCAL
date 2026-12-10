@@ -294,6 +294,8 @@ class InstrumentAccessPageTestCase(TestCase):
         self.assertEqual(
             rows,
             [
+                ["Filters applied", "None (every active student)"],
+                [],
                 [
                     "Student",
                     "Student email",
@@ -329,7 +331,34 @@ class InstrumentAccessPageTestCase(TestCase):
             ],
         )
         nmr_rows = list(csv.reader(io.StringIO(nmr.content.decode().lstrip("\ufeff"))))
-        self.assertEqual([row[0] for row in nmr_rows[1:]], ["Asha Rao", "Ravi Kumar"])
+        self.assertEqual(nmr_rows[0], ["Filters applied", "Can book any of: NMR"])
+        self.assertEqual([row[0] for row in nmr_rows[3:]], ["Asha Rao", "Ravi Kumar"])
+
+    def test_the_download_says_which_filters_were_applied(self):
+        self.make_filter_fixtures()
+
+        response = self.client.get(
+            f"{ACCESS_URL}/download",
+            {
+                "student": " asha , ravi ",
+                "supervisor": "",
+                "department": "chem",
+                "instrument": [self.nmr.pk, self.ftir.pk],
+            },
+        )
+
+        rows = list(csv.reader(io.StringIO(response.content.decode().lstrip("\ufeff"))))
+        self.assertEqual(
+            rows[0],
+            [
+                "Filters applied",
+                "Student: asha, ravi",
+                "Department: chem",
+                "Can book any of: FTIR, NMR",
+            ],
+        )
+        self.assertEqual(rows[1], [])
+        self.assertEqual(rows[2][0], "Student")
 
     def test_the_download_link_keeps_the_filters(self):
         response = self.client.get(ACCESS_URL, {"student": "asha"})
