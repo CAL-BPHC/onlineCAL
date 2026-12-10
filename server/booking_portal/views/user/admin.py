@@ -190,7 +190,11 @@ def instrument_access(request):
         form = BulkInstrumentAccessForm(request.POST)
         if form.is_valid():
             instrument = form.cleaned_data["instrument"]
-            students = form.cleaned_data["students"]
+            if form.cleaned_data["all_matching"]:
+                # the page posts to its own address, filters included
+                students = list(filtered_students(StudentSearchForm(request.GET)))
+            else:
+                students = form.cleaned_data["students"]
             ticked = f"{len(students)} student{pluralize(len(students))}"
             if form.cleaned_data["action"] == InstrumentAccessForm.ASSIGN:
                 instrument.students.add(*students)

@@ -234,14 +234,32 @@ class InstrumentAccessPageTestCase(TestCase):
         self.assertContains(response, "Ravi Kumar")
         self.assertNotContains(response, "Meena Iyer")
 
+    def test_several_instruments_find_who_can_book_any_of_them(self):
+        self.make_filter_fixtures()
+        StudentFactory(name="Meena Iyer").instruments.add(InstrumentFactory(name="XPS"))
+
+        response = self.client.get(
+            ACCESS_URL, {"instrument": [self.ftir.pk, self.nmr.pk]}
+        )
+
+        self.assertContains(response, "Asha Rao")
+        self.assertContains(response, "Ravi Kumar")
+        self.assertNotContains(response, "Meena Iyer")
+        self.assertContains(response, "2 students match the filters")
+
     def test_a_student_matching_several_terms_is_listed_once(self):
         self.student.instruments.add(self.ftir, self.nmr)
 
         response = self.client.get(
-            ACCESS_URL, {"student": "asha, rao", "instrument": self.ftir.pk}
+            ACCESS_URL,
+            {"student": "asha, rao", "instrument": [self.ftir.pk, self.nmr.pk]},
+        )
+        download = self.client.get(
+            f"{ACCESS_URL}/download", {"instrument": [self.ftir.pk, self.nmr.pk]}
         )
 
         self.assertContains(response, "Asha Rao", count=1)
+        self.assertEqual(download.content.decode().count("Asha Rao"), 1)
 
     def test_the_total_is_shown_and_pages_keep_the_filters(self):
         for i in range(29):
@@ -345,6 +363,35 @@ class InstrumentAccessPageTestCase(TestCase):
         self.assertRedirects(revoked, ACCESS_URL, fetch_redirect_response=False)
         self.assertCountEqual(self.ftir.students.all(), [meena])
         self.assertCountEqual(self.student.instruments.all(), [self.nmr])
+
+    def test_every_student_matching_the_filters_can_be_changed_at_once(self):
+        batch = [StudentFactory(name=f"Batch {i:02}") for i in range(30)]
+        other = StudentFactory(name="Meena Iyer")
+
+        response = self.client.post(
+            f"{ACCESS_URL}?student=batch&page=2",
+            {"all_matching": "1", "instrument": self.ftir.pk, "action": "assign"},
+            follow=True,
+        )
+
+        self.assertContains(response, "30 students can now book FTIR.")
+        self.assertCountEqual(self.ftir.students.all(), batch)
+        self.assertFalse(other.instruments.exists())
+
+        self.client.post(
+            f"{ACCESS_URL}?student=batch",
+            {"all_matching": "1", "instrument": self.ftir.pk, "action": "revoke"},
+        )
+        self.assertFalse(self.ftir.students.exists())
+
+    def test_the_page_offers_to_tick_every_matching_student(self):
+        for i in range(30):
+            StudentFactory(name=f"Batch {i:02}")
+
+        response = self.client.get(ACCESS_URL, {"student": "batch"})
+
+        self.assertContains(response, 'id="tick-all-matching"')
+        self.assertContains(response, 'data-total="30"')
 
     def test_nothing_ticked_changes_nothing(self):
         response = self.client.post(

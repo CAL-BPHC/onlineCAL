@@ -47,16 +47,13 @@ class StudentSearchForm(forms.Form):
     spreadsheet.
     """
 
-    # The filter inputs sit in the table header, outside this form's element
-    FORM_ID = "student-filters"
-
     student = forms.CharField(required=False)
     supervisor = forms.CharField(required=False)
     department = forms.CharField(required=False)
-    instrument = forms.ModelChoiceField(
+    instrument = forms.ModelMultipleChoiceField(
         queryset=Instrument.objects.order_by("name"),
         required=False,
-        empty_label="Any instrument",
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "mr-2"}),
     )
 
     def __init__(self, *args, **kwargs):
@@ -66,17 +63,10 @@ class StudentSearchForm(forms.Form):
             "supervisor": "Name or email",
             "department": "Name or email",
         }
-        for name, field in self.fields.items():
-            field.widget.attrs.update(
-                {
-                    "form": self.FORM_ID,
-                    "class": "form-control form-control-sm",
-                    "aria-label": f"Filter by {name}",
-                }
+        for name, placeholder in placeholders.items():
+            self.fields[name].widget.attrs.update(
+                {"class": "form-control", "placeholder": placeholder}
             )
-            if name in placeholders:
-                field.widget.attrs["placeholder"] = placeholders[name]
-        self.fields["instrument"].widget.attrs["onchange"] = "this.form.submit()"
 
     def clean_student(self):
         # several at once, so a group trained together can be ticked together
@@ -102,7 +92,8 @@ class StudentSearchForm(forms.Form):
                     | Q(**{f"{user}__email__icontains": term})
                 )
         if data["instrument"]:
-            students = students.filter(instruments=data["instrument"])
+            # can book any of them
+            students = students.filter(instruments__in=data["instrument"]).distinct()
         return students
 
 
@@ -117,9 +108,22 @@ class InstrumentAccessForm(forms.Form):
 
 
 class BulkInstrumentAccessForm(InstrumentAccessForm):
-    """Assigns one instrument to several students at once, or revokes it"""
+    """Assigns one instrument to several students at once, or revokes it.
 
-    students = forms.ModelMultipleChoiceField(queryset=Student.objects.all())
+    The students are the ticked ones, or every student matching the page's
+    filters when `all_matching` is set.
+    """
+
+    students = forms.ModelMultipleChoiceField(
+        queryset=Student.objects.all(), required=False
+    )
+    all_matching = forms.BooleanField(required=False)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not cleaned_data.get("students") and not cleaned_data.get("all_matching"):
+            raise forms.ValidationError("Tick at least one student.")
+        return cleaned_data
 
 
 class SlotList(forms.Form):
