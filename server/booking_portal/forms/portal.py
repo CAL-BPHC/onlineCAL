@@ -1,6 +1,7 @@
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import ButtonHolder, Layout, Submit
 from django import forms
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.timezone import localdate
 
@@ -40,22 +41,69 @@ class InstrumentList(forms.Form):
 
 
 class StudentSearchForm(forms.Form):
-    """Narrows the students on the portal admin's instrument access page"""
+    """Filters the students on the portal admin's instrument access page.
 
-    q = forms.CharField(
+    Each filled-in field narrows the list further, like column filters in a
+    spreadsheet.
+    """
+
+    # The filter inputs sit in the table header, outside this form's element
+    FORM_ID = "student-filters"
+
+    student = forms.CharField(required=False)
+    supervisor = forms.CharField(required=False)
+    department = forms.CharField(required=False)
+    instrument = forms.ModelChoiceField(
+        queryset=Instrument.objects.order_by("name"),
         required=False,
-        widget=forms.TextInput(
-            attrs={
-                "class": "form-control",
-                "placeholder": "Names, emails or instruments, separated by commas",
-            }
-        ),
+        empty_label="Any instrument",
     )
 
-    def clean_q(self):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        placeholders = {
+            "student": "Names or emails, comma-separated",
+            "supervisor": "Name or email",
+            "department": "Name or email",
+        }
+        for name, field in self.fields.items():
+            field.widget.attrs.update(
+                {
+                    "form": self.FORM_ID,
+                    "class": "form-control form-control-sm",
+                    "aria-label": f"Filter by {name}",
+                }
+            )
+            if name in placeholders:
+                field.widget.attrs["placeholder"] = placeholders[name]
+        self.fields["instrument"].widget.attrs["onchange"] = "this.form.submit()"
+
+    def clean_student(self):
         # several at once, so a group trained together can be ticked together
-        terms = (term.strip() for term in self.cleaned_data["q"].split(","))
+        terms = (term.strip() for term in self.cleaned_data["student"].split(","))
         return [term for term in terms if term]
+
+    def filter(self, students):
+        """The students that match every filled-in filter"""
+        data = self.cleaned_data
+        if data["student"]:
+            match = Q()
+            for term in data["student"]:
+                match |= Q(name__icontains=term) | Q(email__icontains=term)
+            students = students.filter(match)
+        for field, user in (
+            ("supervisor", "supervisor"),
+            ("department", "supervisor__department"),
+        ):
+            term = data[field]
+            if term:
+                students = students.filter(
+                    Q(**{f"{user}__name__icontains": term})
+                    | Q(**{f"{user}__email__icontains": term})
+                )
+        if data["instrument"]:
+            students = students.filter(instruments=data["instrument"])
+        return students
 
 
 class InstrumentAccessForm(forms.Form):

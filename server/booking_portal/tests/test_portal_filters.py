@@ -164,5 +164,13 @@ class PortalPageTestCase(RequestBuilderMixin, TestCase):
             )
 
         response = self.client.get("/faculty/")
+        last_page = self.client.get("/faculty/", {"page": 2})
 
         self.assertContains(response, 'href="?page=2"')
+        self.assertContains(response, "Showing 1–25 of 30 requests")
+        self.assertContains(last_page, "Showing 26–30 of 30 requests")
+
+    def test_an_empty_list_shows_no_count(self):
+        response = self.client.get("/faculty/")
+
+        self.assertNotContains(response, "Showing")

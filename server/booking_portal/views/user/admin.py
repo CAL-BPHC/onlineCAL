@@ -1,3 +1,4 @@
+import csv
 import json
 from http import HTTPStatus
 
@@ -6,10 +7,10 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.hashers import make_password
 from django.core.paginator import Paginator
-from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
+from django.utils.timezone import localdate
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
@@ -204,35 +205,67 @@ def instrument_access(request):
         return redirect(request.get_full_path())
 
     form = StudentSearchForm(request.GET)
-    students = (
-        Student.objects.filter(is_active=True)
-        .select_related("supervisor")
-        .prefetch_related("instruments")
-        .order_by("name", "pk")
-    )
-    if form.is_valid():
-        # an instrument's name finds everyone who can book it
-        match = Q()
-        for term in form.cleaned_data["q"]:
-            match |= (
-                Q(name__icontains=term)
-                | Q(email__icontains=term)
-                | Q(instruments__name__icontains=term)
-            )
-        students = students.filter(match).distinct()
-
     return render(
         request,
         "booking_portal/portal_forms/instrument_access.html",
         {
             "form": form,
-            "page_obj": Paginator(students, STUDENTS_PER_PAGE).get_page(
+            "page_obj": Paginator(filtered_students(form), STUDENTS_PER_PAGE).get_page(
                 request.GET.get("page")
             ),
+            "filtered": form.is_valid() and any(form.cleaned_data.values()),
             "instruments": Instrument.objects.all(),
             "user_type": permissions.get_user_type(request.user),
         },
     )
+
+
+@login_required
+@user_passes_test(permissions.is_portal_admin)
+def instrument_access_download(request):
+    """The filtered students of the instrument access page, as a spreadsheet."""
+    students = filtered_students(StudentSearchForm(request.GET))
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = (
+        f'attachment; filename="Instrument access {localdate()}.csv"'
+    )
+    # A byte order mark, so Excel reads names as UTF-8
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(
+        [
+            "Student",
+            "Student email",
+            "Supervisor",
+            "Supervisor email",
+            "Department",
+            "Can book",
+        ]
+    )
+    for student in students:
+        department = student.supervisor.department
+        writer.writerow(
+            [
+                student.name,
+                student.email,
+                student.supervisor.name,
+                student.supervisor.email,
+                department.name if department else "",
+                ", ".join(instrument.name for instrument in student.instruments.all()),
+            ]
+        )
+    return response
+
+
+def filtered_students(form):
+    """The active students on the instrument access page, narrowed by its filters"""
+    students = (
+        Student.objects.filter(is_active=True)
+        .select_related("supervisor__department")
+        .prefetch_related("instruments")
+        .order_by("name", "pk")
+    )
+    return form.filter(students) if form.is_valid() else students
 
 
 @login_required
