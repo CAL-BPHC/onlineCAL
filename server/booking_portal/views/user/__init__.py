@@ -4,6 +4,7 @@ from .admin import (
     create_student,
     get_faculty,
     instrument_access,
+    instrument_access_download,
     student_instruments,
 )
 from .department import department_portal, department_usage_summary

@@ -1,4 +1,6 @@
+import csv
 import json
+import re
 from http import HTTPStatus
 
 from django.conf import settings
@@ -6,10 +8,12 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.hashers import make_password
 from django.core.paginator import Paginator
-from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
+from django.utils.http import content_disposition_header
+from django.utils.text import Truncator
+from django.utils.timezone import localdate
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
@@ -187,9 +191,21 @@ def instrument_access(request):
     """
     if request.method == "POST":
         form = BulkInstrumentAccessForm(request.POST)
-        if form.is_valid():
+        # the page posts to its own address, filters included
+        filters = StudentSearchForm(request.GET)
+        if not form.is_valid():
+            messages.error(
+                request, "Tick at least one student and choose an instrument."
+            )
+        elif form.cleaned_data["all_matching"] and not filters.is_valid():
+            # never fall back to every student
+            messages.error(request, "The filters are out of date. Filter again.")
+        else:
             instrument = form.cleaned_data["instrument"]
-            students = form.cleaned_data["students"]
+            if form.cleaned_data["all_matching"]:
+                students = list(filtered_students(filters))
+            else:
+                students = form.cleaned_data["students"]
             ticked = f"{len(students)} student{pluralize(len(students))}"
             if form.cleaned_data["action"] == InstrumentAccessForm.ASSIGN:
                 instrument.students.add(*students)
@@ -197,42 +213,80 @@ def instrument_access(request):
             else:
                 instrument.students.remove(*students)
                 messages.success(request, f"{ticked} can no longer book {instrument}.")
-        else:
-            messages.error(
-                request, "Tick at least one student and choose an instrument."
-            )
         return redirect(request.get_full_path())
 
     form = StudentSearchForm(request.GET)
-    students = (
-        Student.objects.filter(is_active=True)
-        .select_related("supervisor")
-        .prefetch_related("instruments")
-        .order_by("name", "pk")
-    )
-    if form.is_valid():
-        # an instrument's name finds everyone who can book it
-        match = Q()
-        for term in form.cleaned_data["q"]:
-            match |= (
-                Q(name__icontains=term)
-                | Q(email__icontains=term)
-                | Q(instruments__name__icontains=term)
-            )
-        students = students.filter(match).distinct()
-
     return render(
         request,
         "booking_portal/portal_forms/instrument_access.html",
         {
             "form": form,
-            "page_obj": Paginator(students, STUDENTS_PER_PAGE).get_page(
+            "page_obj": Paginator(filtered_students(form), STUDENTS_PER_PAGE).get_page(
                 request.GET.get("page")
             ),
+            "filtered": form.is_valid() and any(form.cleaned_data.values()),
             "instruments": Instrument.objects.all(),
             "user_type": permissions.get_user_type(request.user),
         },
     )
+
+
+@login_required
+@user_passes_test(permissions.is_portal_admin)
+def instrument_access_download(request):
+    """The filtered students of the instrument access page, as a spreadsheet."""
+    form = StudentSearchForm(request.GET)
+    students = filtered_students(form)
+    filename = f"Instrument access {localdate()}"
+    if form.is_valid() and form.describe():
+        # the filters, as far as a file name can hold them
+        filters = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", form.describe())
+        filename += f" ({Truncator(filters).chars(150)})"
+    response = HttpResponse(
+        content_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": content_disposition_header(
+                as_attachment=True, filename=f"{filename}.csv"
+            )
+        },
+    )
+    # A byte order mark, so Excel reads names as UTF-8
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(
+        [
+            "Student",
+            "Student email",
+            "Supervisor",
+            "Supervisor email",
+            "Department",
+            "Can book",
+        ]
+    )
+    for student in students:
+        department = student.supervisor.department
+        writer.writerow(
+            [
+                student.name,
+                student.email,
+                student.supervisor.name,
+                student.supervisor.email,
+                department.name if department else "",
+                ", ".join(instrument.name for instrument in student.instruments.all()),
+            ]
+        )
+    return response
+
+
+def filtered_students(form):
+    """The active students on the instrument access page, narrowed by its filters"""
+    students = (
+        Student.objects.filter(is_active=True)
+        .select_related("supervisor__department")
+        .prefetch_related("instruments")
+        .order_by("name", "pk")
+    )
+    return form.filter(students) if form.is_valid() else students
 
 
 @login_required

@@ -4,86 +4,142 @@
 {% block title %}Instrument Access{% endblock %}
 
 {% block content %}
-<div class="container pt-4">
-  <div class="card bg-light mb-3">
-    <div class="card-body">
-      <h2 class="card-title text-center">Instrument Access</h2>
-      <p class="text-center">
-        Students can book only the instruments assigned to them. Find a student
-        to assign an instrument once they are trained on it, or to revoke one.
-        Tick several students to change them all at once.
-      </p>
+<div class="container-fluid py-4 px-md-5">
+  <h2 class="mb-1">Instrument Access</h2>
+  <p class="text-muted mb-3">
+    Students can book only the instruments assigned to them. Assign an instrument
+    once a student is trained on it, or revoke it. Tick students to change several at once.
+  </p>
 
-      <form method="get" class="form-row">
-        <div class="col-md-10 mb-2">{{ form.q }}</div>
-        <div class="col-md-2 mb-2">
-          <button type="submit" class="btn btn-primary btn-block">Search</button>
+  <form method="get" class="border rounded bg-light px-3 pt-3 mb-3">
+    <div class="form-row align-items-end">
+      <div class="col-lg-3 col-md-6 mb-3">
+        <label class="font-weight-bold mb-1" for="{{ form.student.id_for_label }}">{{ form.student.label }}</label>
+        {{ form.student }}
+      </div>
+      <div class="col-lg-2 col-md-6 mb-3">
+        <label class="font-weight-bold mb-1" for="{{ form.supervisor.id_for_label }}">{{ form.supervisor.label }}</label>
+        {{ form.supervisor }}
+      </div>
+      <div class="col-lg-2 col-md-6 mb-3">
+        <label class="font-weight-bold mb-1" for="{{ form.department.id_for_label }}">{{ form.department.label }}</label>
+        {{ form.department }}
+      </div>
+      <div class="col-lg-3 col-md-6 mb-3">
+        <label class="font-weight-bold mb-1" for="instrument-filter-toggle">{{ form.instrument.label }}</label>
+        <div class="dropdown" id="instrument-filter">
+          <button type="button" id="instrument-filter-toggle" class="custom-select text-left text-truncate" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">Any instrument</button>
+          <div class="dropdown-menu w-100 py-2">
+            <div class="px-2 pb-2">
+              <input type="search" class="form-control" placeholder="Find an instrument" aria-label="Find an instrument">
+            </div>
+            <div style="max-height: 18rem; overflow-y: auto;">
+              {% for box in form.instrument %}
+                <label class="dropdown-item mb-0 py-1">{{ box.tag }} {{ box.choice_label }}</label>
+              {% endfor %}
+            </div>
+          </div>
         </div>
-      </form>
+      </div>
+      <div class="col-lg-2 mb-3">
+        <div class="d-flex">
+          <button type="submit" class="btn btn-primary w-100">Filter</button>
+          {% if filtered %}
+            <a class="btn btn-outline-secondary ml-2" href="{% url 'instrument_access' %}">Clear</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </form>
 
-      <form method="post">
-        {% csrf_token %}
-        <div class="form-row align-items-center border-top pt-3 mt-2">
-          <div class="col-md-auto mb-2"><strong>Ticked students:</strong></div>
-          <div class="col-md mb-2">
-            <select name="instrument" class="custom-select" required aria-label="Instrument for the ticked students">
+  <form method="post" id="bulk-form">
+    {% csrf_token %}
+    <input type="hidden" name="all_matching" id="all-matching" value="">
+
+    {% with total=page_obj.paginator.count %}
+    <div class="border rounded-top bg-white px-3 py-2">
+      <div id="results-summary">
+        <div class="d-flex flex-wrap align-items-center justify-content-between">
+          <span class="text-muted my-2">
+            {{ total }} student{{ total|pluralize }}{% if filtered %} match{{ total|pluralize:"es," }} the filters{% endif %}
+          </span>
+          {% if total %}
+            <a class="btn btn-outline-success" href="{% url 'instrument_access_download' %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Download CSV</a>
+          {% endif %}
+        </div>
+      </div>
+      <div id="selection-bar" hidden>
+        <div class="d-flex flex-wrap align-items-center justify-content-between">
+          <span class="mr-3 my-2">
+            <strong id="ticked-count" data-all="All {{ total }}{% if filtered %} matching{% endif %} students ticked"></strong>
+            <a href="#" id="tick-all-matching" class="ml-2" hidden>Tick all {{ total }}{% if filtered %} matching{% endif %} students</a>
+            <a href="#" id="untick-all" class="ml-2">Untick all</a>
+          </span>
+          <span class="d-flex align-items-center">
+            <select name="instrument" class="custom-select" style="width: 18rem;" required aria-label="Instrument for the ticked students">
               <option value="">Choose an instrument</option>
               {% for instrument in instruments %}
                 <option value="{{ instrument.pk }}">{{ instrument }}</option>
               {% endfor %}
             </select>
-          </div>
-          <div class="col-md-auto mb-2">
-            <button type="submit" name="action" value="assign" class="btn btn-primary">Assign</button>
-            <button type="submit" name="action" value="revoke" class="btn btn-outline-danger" onclick="return confirm('Revoke this instrument from every ticked student?')">Revoke</button>
-          </div>
+            <button type="submit" name="action" value="assign" class="btn btn-primary ml-2">Assign</button>
+            <button type="submit" name="action" value="revoke" class="btn btn-outline-danger ml-2">Revoke</button>
+          </span>
         </div>
+      </div>
+    </div>
+    {% endwith %}
 
-        <div class="table-responsive">
-          <table class="table table-hover">
-            <thead>
-              <tr>
-                <th scope="col">
-                  <input type="checkbox" aria-label="Tick every student on this page" onclick="document.querySelectorAll('input[name=students]').forEach(box => box.checked = this.checked)">
-                </th>
-                <th scope="col">Student</th>
-                <th scope="col">Supervisor</th>
-                <th scope="col">Can book</th>
-                <th scope="col"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for student in page_obj %}
-                <tr>
-                  <td><input type="checkbox" name="students" value="{{ student.pk }}" id="student-{{ student.pk }}"></td>
-                  <td>
-                    <label for="student-{{ student.pk }}" class="mb-0">
-                      {{ student.name }}<br><small class="text-muted text-nowrap">{{ student.email }}</small>
-                    </label>
-                  </td>
-                  <td>{{ student.supervisor.name }}</td>
-                  <td>
-                    {% for instrument in student.instruments.all %}
-                      <span class="badge badge-secondary">{{ instrument }}</span>
-                    {% empty %}
-                      <span class="text-muted">Nothing yet</span>
-                    {% endfor %}
-                  </td>
-                  <td class="text-right">
-                    <a class="btn btn-outline-primary btn-sm" href="{% url 'student_instruments' student.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Manage</a>
-                  </td>
-                </tr>
-              {% empty %}
-                <tr><td colspan="5" class="text-center text-muted">No students found.</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </form>
+    <div class="table-responsive border border-top-0 rounded-bottom bg-white">
+      <table class="table table-hover mb-0">
+        <thead class="thead-light">
+          <tr>
+            <th scope="col" class="align-middle pl-3" style="width: 1%;">
+              <input type="checkbox" id="tick-all" aria-label="Tick every student on this page">
+            </th>
+            <th scope="col" class="align-middle">Student</th>
+            <th scope="col" class="align-middle">Supervisor</th>
+            <th scope="col" class="align-middle">Department</th>
+            <th scope="col" class="align-middle">Can book</th>
+            <th scope="col" style="width: 1%;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for student in page_obj %}
+            <tr>
+              <td class="align-middle pl-3"><input type="checkbox" name="students" value="{{ student.pk }}" id="student-{{ student.pk }}"></td>
+              <td class="align-middle">
+                <label for="student-{{ student.pk }}" class="mb-0">
+                  {{ student.name }}<br><small class="text-muted text-nowrap">{{ student.email }}</small>
+                </label>
+              </td>
+              <td class="align-middle">{{ student.supervisor.name }}</td>
+              <td class="align-middle">{{ student.supervisor.department.name|default:"" }}</td>
+              <td class="align-middle">
+                {% for instrument in student.instruments.all %}
+                  <span class="badge badge-secondary">{{ instrument }}</span>
+                {% empty %}
+                  <span class="text-muted">Nothing yet</span>
+                {% endfor %}
+              </td>
+              <td class="align-middle text-right pr-3">
+                <a class="btn btn-outline-primary" href="{% url 'student_instruments' student.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">Manage</a>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="text-center text-muted py-4">No students found.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
 
+  {% if page_obj.paginator.count %}
+    <div class="d-flex flex-wrap align-items-center justify-content-between mt-3">
+      {% include 'booking_portal/portal_forms/_page_count.html' with noun='student' %}
       {% if page_obj.has_other_pages %}
         <nav aria-label="Page Navigation">
-          <ul class="pagination justify-content-center mb-0">
+          <ul class="pagination mb-0">
             <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
               <a class="page-link" href="{% if page_obj.has_previous %}?{% update_query_params page=page_obj.previous_page_number %}{% else %}#{% endif %}">Previous</a>
             </li>
@@ -97,6 +153,93 @@
         </nav>
       {% endif %}
     </div>
-  </div>
+  {% endif %}
 </div>
+
+<script>
+  // Ticking students swaps the results summary for the bulk actions
+  (() => {
+    const form = document.getElementById("bulk-form");
+    const tickAll = document.getElementById("tick-all");
+    const boxes = [...form.querySelectorAll("input[name=students]")];
+    const summary = document.getElementById("results-summary");
+    const selection = document.getElementById("selection-bar");
+    const count = document.getElementById("ticked-count");
+    const tickAllMatching = document.getElementById("tick-all-matching");
+    const allMatching = document.getElementById("all-matching");
+    const total = {{ page_obj.paginator.count }};
+    const tickedCount = () => boxes.filter((box) => box.checked).length;
+
+    const sync = () => {
+      const ticked = tickedCount();
+      // a whole page must be ticked to stretch it over every page
+      if (ticked < boxes.length) allMatching.value = "";
+      tickAll.disabled = !boxes.length;
+      tickAll.checked = ticked > 0 && ticked === boxes.length;
+      tickAll.indeterminate = ticked > 0 && ticked < boxes.length;
+      summary.hidden = ticked > 0;
+      selection.hidden = ticked === 0;
+      count.textContent = allMatching.value
+        ? count.dataset.all
+        : `${ticked} student${ticked === 1 ? "" : "s"} ticked`;
+      tickAllMatching.hidden = Boolean(allMatching.value) || ticked < boxes.length || total <= boxes.length;
+    };
+    const setAll = (checked) => {
+      boxes.forEach((box) => (box.checked = checked));
+      sync();
+    };
+
+    tickAll.addEventListener("change", () => setAll(tickAll.checked));
+    boxes.forEach((box) => box.addEventListener("change", sync));
+    tickAllMatching.addEventListener("click", (event) => {
+      event.preventDefault();
+      allMatching.value = "1";
+      sync();
+    });
+    document.getElementById("untick-all").addEventListener("click", (event) => {
+      event.preventDefault();
+      setAll(false);
+    });
+    form.addEventListener("submit", (event) => {
+      const revoke = event.submitter.value === "revoke";
+      const instrument = form.elements.instrument.selectedOptions[0].text;
+      const students = allMatching.value ? total : tickedCount();
+      const plural = students === 1 ? "" : "s";
+      const question = revoke
+        ? `Revoke ${instrument} from ${students} student${plural}?`
+        : `Assign ${instrument} to ${students} student${plural}?`;
+      if ((revoke || allMatching.value) && !confirm(question)) event.preventDefault();
+    });
+    // also once the browser has restored ticks on going back to the page
+    window.addEventListener("pageshow", sync);
+    sync();
+  })();
+
+  // The instrument filter names what is chosen; its search box narrows the list
+  (() => {
+    const filter = document.getElementById("instrument-filter");
+    const toggle = document.getElementById("instrument-filter-toggle");
+    const menu = filter.querySelector(".dropdown-menu");
+    const options = [...menu.querySelectorAll("label")];
+    const label = () => {
+      const chosen = options.filter((option) => option.querySelector("input").checked);
+      toggle.textContent = !chosen.length
+        ? "Any instrument"
+        : chosen.length <= 2
+          ? chosen.map((option) => option.textContent.trim()).join(", ")
+          : `${chosen.length} instruments`;
+    };
+    // keep the menu open while ticking
+    menu.addEventListener("click", (event) => event.stopPropagation());
+    menu.querySelector("input[type=search]").addEventListener("input", (event) => {
+      const term = event.target.value.toLowerCase();
+      options.forEach((option) => {
+        option.hidden = !option.textContent.toLowerCase().includes(term);
+      });
+    });
+    options.forEach((option) => option.querySelector("input").addEventListener("change", label));
+    window.addEventListener("pageshow", label);
+    label();
+  })();
+</script>
 {% endblock %}

@@ -1,6 +1,7 @@
 from crispy_forms.helper import FormHelper
 from crispy_forms.layout import ButtonHolder, Layout, Submit
 from django import forms
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.timezone import localdate
 
@@ -40,22 +41,77 @@ class InstrumentList(forms.Form):
 
 
 class StudentSearchForm(forms.Form):
-    """Narrows the students on the portal admin's instrument access page"""
+    """Filters the students on the portal admin's instrument access page.
 
-    q = forms.CharField(
+    Each filled-in field narrows the list further, like column filters in a
+    spreadsheet.
+    """
+
+    student = forms.CharField(required=False)
+    supervisor = forms.CharField(required=False)
+    department = forms.CharField(required=False)
+    instrument = forms.ModelMultipleChoiceField(
+        queryset=Instrument.objects.all(),
         required=False,
-        widget=forms.TextInput(
-            attrs={
-                "class": "form-control",
-                "placeholder": "Names, emails or instruments, separated by commas",
-            }
-        ),
+        label="Can book any of",
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "mr-2"}),
     )
 
-    def clean_q(self):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        placeholders = {
+            "student": "Names or emails, comma-separated",
+            "supervisor": "Name or email",
+            "department": "Name or email",
+        }
+        for name, placeholder in placeholders.items():
+            self.fields[name].widget.attrs.update(
+                {"class": "form-control", "placeholder": placeholder}
+            )
+
+    def clean_student(self):
         # several at once, so a group trained together can be ticked together
-        terms = (term.strip() for term in self.cleaned_data["q"].split(","))
+        terms = (term.strip() for term in self.cleaned_data["student"].split(","))
         return [term for term in terms if term]
+
+    def describe(self):
+        """The filled-in filters in words, e.g. "Department chem; Can book any of NMR" """
+        described = []
+        for name, value in self.cleaned_data.items():
+            if name == "student":
+                value = ", ".join(value)
+            elif name == "instrument":
+                value = (
+                    ", ".join(instrument.name for instrument in value)
+                    if len(value) <= 3
+                    else f"{len(value)} instruments"
+                )
+            if value:
+                described.append(f"{self[name].label} {value}")
+        return "; ".join(described)
+
+    def filter(self, students):
+        """The students that match every filled-in filter"""
+        data = self.cleaned_data
+        if data["student"]:
+            match = Q()
+            for term in data["student"]:
+                match |= Q(name__icontains=term) | Q(email__icontains=term)
+            students = students.filter(match)
+        for field, user in (
+            ("supervisor", "supervisor"),
+            ("department", "supervisor__department"),
+        ):
+            term = data[field]
+            if term:
+                students = students.filter(
+                    Q(**{f"{user}__name__icontains": term})
+                    | Q(**{f"{user}__email__icontains": term})
+                )
+        if data["instrument"]:
+            # can book any of them
+            students = students.filter(instruments__in=data["instrument"]).distinct()
+        return students
 
 
 class InstrumentAccessForm(forms.Form):
@@ -69,9 +125,22 @@ class InstrumentAccessForm(forms.Form):
 
 
 class BulkInstrumentAccessForm(InstrumentAccessForm):
-    """Assigns one instrument to several students at once, or revokes it"""
+    """Assigns one instrument to several students at once, or revokes it.
 
-    students = forms.ModelMultipleChoiceField(queryset=Student.objects.all())
+    The students are the ticked ones, or every student matching the page's
+    filters when `all_matching` is set.
+    """
+
+    students = forms.ModelMultipleChoiceField(
+        queryset=Student.objects.all(), required=False
+    )
+    all_matching = forms.BooleanField(required=False)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not cleaned_data.get("students") and not cleaned_data.get("all_matching"):
+            raise forms.ValidationError("Tick at least one student.")
+        return cleaned_data
 
 
 class SlotList(forms.Form):

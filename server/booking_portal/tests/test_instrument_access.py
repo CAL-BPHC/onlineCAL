@@ -172,37 +172,212 @@ class InstrumentAccessPageTestCase(TestCase):
         self.client.force_login(lab_assistant)
         self.assertNotContains(self.client.get("/lab-assistant/"), "Instrument Access")
 
-    def test_students_are_found_by_name_or_email_or_instrument(self):
-        other = StudentFactory(name="Ravi Kumar", email="ravi@example.com")
-        other.instruments.add(self.nmr)
+    def make_filter_fixtures(self):
+        """Asha (FTIR) under Dr Iyer in chemistry; Ravi (NMR) under Dr Rao in physics"""
+        chemistry = Department.objects.create(email="chem@example.com", name="Chem")
+        physics = Department.objects.create(email="phy@example.com", name="Physics")
+        self.student.supervisor.name, self.student.supervisor.email = (
+            "Dr Iyer",
+            "iyer@x.in",
+        )
+        self.student.supervisor.department = chemistry
+        self.student.supervisor.save()
+        self.student.instruments.add(self.ftir)
+        self.ravi = StudentFactory(
+            name="Ravi Kumar",
+            email="ravi@example.com",
+            supervisor=FacultyFactory(
+                name="Dr Rao", email="rao@x.in", department=physics
+            ),
+        )
+        self.ravi.instruments.add(self.nmr)
 
-        by_name = self.client.get(ACCESS_URL, {"q": "asha"})
-        by_email = self.client.get(ACCESS_URL, {"q": "ravi@"})
-        by_instrument = self.client.get(ACCESS_URL, {"q": "nmr"})
+    def test_each_filter_matches_its_column(self):
+        self.make_filter_fixtures()
+        cases = {
+            "student name": ({"student": "asha"}, "Asha Rao"),
+            "student email": ({"student": "ravi@"}, "Ravi Kumar"),
+            "supervisor name": ({"supervisor": "iyer"}, "Asha Rao"),
+            "supervisor email": ({"supervisor": "rao@x"}, "Ravi Kumar"),
+            "department name": ({"department": "phys"}, "Ravi Kumar"),
+            "department email": ({"department": "chem@"}, "Asha Rao"),
+            "instrument": ({"instrument": self.nmr.pk}, "Ravi Kumar"),
+        }
+        for case, (filters, found) in cases.items():
+            with self.subTest(case):
+                response = self.client.get(ACCESS_URL, filters)
 
-        self.assertContains(by_name, "Asha Rao")
-        self.assertNotContains(by_name, "Ravi Kumar")
-        self.assertContains(by_email, "Ravi Kumar")
-        self.assertNotContains(by_email, "Asha Rao")
-        self.assertContains(by_instrument, "Ravi Kumar")
-        self.assertNotContains(by_instrument, "Asha Rao")
+                missed = ({"Asha Rao", "Ravi Kumar"} - {found}).pop()
+                self.assertContains(response, found)
+                self.assertNotContains(response, missed)
+                self.assertContains(response, "1 student matches the filters")
 
-    def test_a_student_matching_several_terms_is_listed_once(self):
-        self.student.instruments.add(self.ftir, self.nmr)
+    def test_filters_narrow_each_other(self):
+        self.make_filter_fixtures()
 
-        response = self.client.get(ACCESS_URL, {"q": "ftir, nmr, asha"})
+        both = self.client.get(ACCESS_URL, {"student": "a", "department": "chem"})
+        neither = self.client.get(
+            ACCESS_URL, {"student": "asha", "instrument": self.nmr.pk}
+        )
 
-        self.assertContains(response, "Asha Rao", count=1)
+        self.assertContains(both, "Asha Rao")
+        self.assertNotContains(both, "Ravi Kumar")
+        self.assertContains(neither, "No students found.")
 
     def test_several_students_are_found_at_once(self):
         StudentFactory(name="Ravi Kumar")
         StudentFactory(name="Meena Iyer")
 
-        response = self.client.get(ACCESS_URL, {"q": "asha, ravi,"})
+        response = self.client.get(ACCESS_URL, {"student": "asha, ravi,"})
 
         self.assertContains(response, "Asha Rao")
         self.assertContains(response, "Ravi Kumar")
         self.assertNotContains(response, "Meena Iyer")
+
+    def test_several_instruments_find_who_can_book_any_of_them(self):
+        self.make_filter_fixtures()
+        StudentFactory(name="Meena Iyer").instruments.add(InstrumentFactory(name="XPS"))
+
+        response = self.client.get(
+            ACCESS_URL, {"instrument": [self.ftir.pk, self.nmr.pk]}
+        )
+
+        self.assertContains(response, "Asha Rao")
+        self.assertContains(response, "Ravi Kumar")
+        self.assertNotContains(response, "Meena Iyer")
+        self.assertContains(response, "2 students match the filters")
+
+    def test_a_student_matching_several_terms_is_listed_once(self):
+        self.student.instruments.add(self.ftir, self.nmr)
+
+        response = self.client.get(
+            ACCESS_URL,
+            {"student": "asha, rao", "instrument": [self.ftir.pk, self.nmr.pk]},
+        )
+        download = self.client.get(
+            f"{ACCESS_URL}/download", {"instrument": [self.ftir.pk, self.nmr.pk]}
+        )
+
+        self.assertContains(response, "Asha Rao", count=1)
+        self.assertEqual(download.content.decode().count("Asha Rao"), 1)
+
+    def test_the_total_is_shown_and_pages_keep_the_filters(self):
+        for i in range(29):
+            StudentFactory(name=f"Student {i:02}")
+
+        response = self.client.get(ACCESS_URL, {"student": "student"})
+
+        self.assertContains(response, "29 students match the filters")
+        self.assertContains(response, "Showing 1–25 of 29 students")
+        self.assertContains(response, 'href="?student=student&amp;page=2"')
+        for unfiltered in ({}, {"page": 2}):
+            self.assertNotContains(
+                self.client.get(ACCESS_URL, unfiltered), "match the filters"
+            )
+
+    def test_the_filtered_students_download_as_a_spreadsheet(self):
+        self.make_filter_fixtures()
+        self.student.instruments.add(self.nmr)
+        nobody = StudentFactory(name="Zoe Das", email="zoe@example.com")
+        nobody.supervisor.department = None
+        nobody.supervisor.save()
+        StudentFactory(name="Gone", is_active=False)
+
+        everyone = self.client.get(f"{ACCESS_URL}/download")
+        nmr = self.client.get(f"{ACCESS_URL}/download", {"instrument": self.nmr.pk})
+
+        self.assertEqual(everyone["Content-Type"], "text/csv; charset=utf-8")
+        self.assertIn("attachment;", everyone["Content-Disposition"])
+        body = everyone.content.decode("utf-8")
+        self.assertTrue(body.startswith("\ufeff"))  # so Excel reads it as UTF-8
+        rows = list(csv.reader(io.StringIO(body.lstrip("\ufeff"))))
+        self.assertEqual(
+            rows,
+            [
+                [
+                    "Student",
+                    "Student email",
+                    "Supervisor",
+                    "Supervisor email",
+                    "Department",
+                    "Can book",
+                ],
+                [
+                    "Asha Rao",
+                    self.student.email,
+                    "Dr Iyer",
+                    "iyer@x.in",
+                    "Chem",
+                    "FTIR, NMR",
+                ],
+                [
+                    "Ravi Kumar",
+                    "ravi@example.com",
+                    "Dr Rao",
+                    "rao@x.in",
+                    "Physics",
+                    "NMR",
+                ],
+                [
+                    "Zoe Das",
+                    "zoe@example.com",
+                    nobody.supervisor.name,
+                    nobody.supervisor.email,
+                    "",
+                    "",
+                ],
+            ],
+        )
+        nmr_rows = list(csv.reader(io.StringIO(nmr.content.decode().lstrip("\ufeff"))))
+        self.assertEqual([row[0] for row in nmr_rows[1:]], ["Asha Rao", "Ravi Kumar"])
+
+    def test_the_download_is_named_after_its_filters(self):
+        self.make_filter_fixtures()
+        url = f"{ACCESS_URL}/download"
+        today = timezone.localdate()
+        cases = [
+            ({}, f'attachment; filename="Instrument access {today}.csv"'),
+            (
+                {
+                    "student": " asha , ravi ",
+                    "department": "chem",
+                    "instrument": [self.nmr.pk, self.ftir.pk],
+                },
+                (
+                    f'attachment; filename="Instrument access {today} '
+                    "(Student asha, ravi; Department chem; Can book any of FTIR, NMR)"
+                    '.csv"'
+                ),
+            ),
+            # nothing a file name can't hold
+            (
+                {"supervisor": 'a/b\\c:"d"'},
+                f'attachment; filename="Instrument access {today} (Supervisor abcd).csv"',
+            ),
+        ]
+        for params, disposition in cases:
+            with self.subTest(params=params):
+                response = self.client.get(url, params)
+                self.assertEqual(response["Content-Disposition"], disposition)
+
+        many = [InstrumentFactory(name=f"Tool {i}").pk for i in range(4)]
+        response = self.client.get(url, {"instrument": many})
+        self.assertIn(
+            "(Can book any of 4 instruments)", response["Content-Disposition"]
+        )
+
+    def test_the_download_link_keeps_the_filters(self):
+        response = self.client.get(ACCESS_URL, {"student": "asha"})
+
+        self.assertContains(response, f'href="{ACCESS_URL}/download?student=asha"')
+
+    def test_only_portal_admins_can_download(self):
+        self.client.force_login(LabAssistantFactory())
+
+        response = self.client.get(f"{ACCESS_URL}/download")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn(self.student.email, response.content.decode())
 
     def test_ticked_students_are_assigned_or_revoked_together(self):
         ravi = StudentFactory(name="Ravi Kumar")
@@ -212,17 +387,61 @@ class InstrumentAccessPageTestCase(TestCase):
         ticked = {"students": [self.student.pk, ravi.pk], "instrument": self.ftir.pk}
 
         assigned = self.client.post(
-            f"{ACCESS_URL}?q=a", {**ticked, "action": "assign"}, follow=True
+            f"{ACCESS_URL}?student=a", {**ticked, "action": "assign"}, follow=True
         )
         self.assertCountEqual(self.ftir.students.all(), [self.student, ravi, meena])
         revoked = self.client.post(ACCESS_URL, {**ticked, "action": "revoke"})
 
         # back to the same search, saying what changed
-        self.assertEqual(assigned.redirect_chain, [(f"{ACCESS_URL}?q=a", 302)])
+        self.assertEqual(assigned.redirect_chain, [(f"{ACCESS_URL}?student=a", 302)])
         self.assertContains(assigned, "2 students can now book FTIR.")
         self.assertRedirects(revoked, ACCESS_URL, fetch_redirect_response=False)
         self.assertCountEqual(self.ftir.students.all(), [meena])
         self.assertCountEqual(self.student.instruments.all(), [self.nmr])
+
+    def test_every_student_matching_the_filters_can_be_changed_at_once(self):
+        batch = [StudentFactory(name=f"Batch {i:02}") for i in range(30)]
+        other = StudentFactory(name="Meena Iyer")
+
+        response = self.client.post(
+            f"{ACCESS_URL}?student=batch&page=2",
+            {"all_matching": "1", "instrument": self.ftir.pk, "action": "assign"},
+            follow=True,
+        )
+
+        self.assertContains(response, "30 students can now book FTIR.")
+        self.assertCountEqual(self.ftir.students.all(), batch)
+        self.assertFalse(other.instruments.exists())
+
+        self.client.post(
+            f"{ACCESS_URL}?student=batch",
+            {"all_matching": "1", "instrument": self.ftir.pk, "action": "revoke"},
+        )
+        self.assertFalse(self.ftir.students.exists())
+
+    def test_the_page_offers_to_tick_every_matching_student(self):
+        for i in range(30):
+            StudentFactory(name=f"Batch {i:02}")
+
+        filtered = self.client.get(ACCESS_URL, {"student": "batch"})
+        everyone = self.client.get(ACCESS_URL)
+
+        self.assertContains(filtered, "Tick all 30 matching students")
+        self.assertContains(filtered, "All 30 matching students ticked")
+        total = everyone.context["page_obj"].paginator.count
+        self.assertContains(everyone, f"Tick all {total} students")
+
+    def test_out_of_date_filters_never_change_every_student(self):
+        StudentFactory(name="Batch 01")
+
+        response = self.client.post(
+            f"{ACCESS_URL}?instrument=999999",
+            {"all_matching": "1", "instrument": self.ftir.pk, "action": "assign"},
+            follow=True,
+        )
+
+        self.assertContains(response, "The filters are out of date. Filter again.")
+        self.assertFalse(self.ftir.students.exists())
 
     def test_nothing_ticked_changes_nothing(self):
         response = self.client.post(

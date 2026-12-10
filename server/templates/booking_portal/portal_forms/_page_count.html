@@ -1,0 +1,4 @@
+{% load humanize %}
+{% if page_obj.paginator.count %}
+  <span class="text-muted">Showing {{ page_obj.start_index|intcomma }}–{{ page_obj.end_index|intcomma }} of {{ page_obj.paginator.count|intcomma }} {{ noun }}{{ page_obj.paginator.count|pluralize }}</span>
+{% endif %}

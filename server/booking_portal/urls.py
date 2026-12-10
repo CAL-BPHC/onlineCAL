@@ -62,6 +62,11 @@ urlpatterns = [
         name="instrument_access",
     ),
     path(
+        "admin-portal/instrument-access/download",
+        views.instrument_access_download,
+        name="instrument_access_download",
+    ),
+    path(
         "admin-portal/instrument-access/<int:student_id>",
         views.student_instruments,
         name="student_instruments",
