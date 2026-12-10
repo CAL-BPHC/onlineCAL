@@ -294,8 +294,6 @@ class InstrumentAccessPageTestCase(TestCase):
         self.assertEqual(
             rows,
             [
-                ["Filters applied", "None (every active student)"],
-                [],
                 [
                     "Student",
                     "Student email",
@@ -331,34 +329,42 @@ class InstrumentAccessPageTestCase(TestCase):
             ],
         )
         nmr_rows = list(csv.reader(io.StringIO(nmr.content.decode().lstrip("\ufeff"))))
-        self.assertEqual(nmr_rows[0], ["Filters applied", "Can book any of: NMR"])
-        self.assertEqual([row[0] for row in nmr_rows[3:]], ["Asha Rao", "Ravi Kumar"])
+        self.assertEqual([row[0] for row in nmr_rows[1:]], ["Asha Rao", "Ravi Kumar"])
 
-    def test_the_download_says_which_filters_were_applied(self):
+    def test_the_download_is_named_after_its_filters(self):
         self.make_filter_fixtures()
+        url = f"{ACCESS_URL}/download"
+        today = timezone.localdate()
+        cases = [
+            ({}, f'attachment; filename="Instrument access {today}.csv"'),
+            (
+                {
+                    "student": " asha , ravi ",
+                    "department": "chem",
+                    "instrument": [self.nmr.pk, self.ftir.pk],
+                },
+                (
+                    f'attachment; filename="Instrument access {today} '
+                    "(Student asha, ravi; Department chem; Can book any of FTIR, NMR)"
+                    '.csv"'
+                ),
+            ),
+            # nothing a file name can't hold
+            (
+                {"supervisor": 'a/b\\c:"d"'},
+                f'attachment; filename="Instrument access {today} (Supervisor abcd).csv"',
+            ),
+        ]
+        for params, disposition in cases:
+            with self.subTest(params=params):
+                response = self.client.get(url, params)
+                self.assertEqual(response["Content-Disposition"], disposition)
 
-        response = self.client.get(
-            f"{ACCESS_URL}/download",
-            {
-                "student": " asha , ravi ",
-                "supervisor": "",
-                "department": "chem",
-                "instrument": [self.nmr.pk, self.ftir.pk],
-            },
+        many = [InstrumentFactory(name=f"Tool {i}").pk for i in range(4)]
+        response = self.client.get(url, {"instrument": many})
+        self.assertIn(
+            "(Can book any of 4 instruments)", response["Content-Disposition"]
         )
-
-        rows = list(csv.reader(io.StringIO(response.content.decode().lstrip("\ufeff"))))
-        self.assertEqual(
-            rows[0],
-            [
-                "Filters applied",
-                "Student: asha, ravi",
-                "Department: chem",
-                "Can book any of: FTIR, NMR",
-            ],
-        )
-        self.assertEqual(rows[1], [])
-        self.assertEqual(rows[2][0], "Student")
 
     def test_the_download_link_keeps_the_filters(self):
         response = self.client.get(ACCESS_URL, {"student": "asha"})

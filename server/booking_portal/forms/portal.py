@@ -74,17 +74,21 @@ class StudentSearchForm(forms.Form):
         terms = (term.strip() for term in self.cleaned_data["student"].split(","))
         return [term for term in terms if term]
 
-    def applied(self):
-        """Each filled-in filter as "Label: value", to say what a list is of"""
-        applied = []
+    def describe(self):
+        """The filled-in filters in words, e.g. "Department chem; Can book any of NMR" """
+        described = []
         for name, value in self.cleaned_data.items():
             if name == "student":
                 value = ", ".join(value)
             elif name == "instrument":
-                value = ", ".join(instrument.name for instrument in value)
+                value = (
+                    ", ".join(instrument.name for instrument in value)
+                    if len(value) <= 3
+                    else f"{len(value)} instruments"
+                )
             if value:
-                applied.append(f"{self[name].label}: {value}")
-        return applied
+                described.append(f"{self[name].label} {value}")
+        return "; ".join(described)
 
     def filter(self, students):
         """The students that match every filled-in filter"""

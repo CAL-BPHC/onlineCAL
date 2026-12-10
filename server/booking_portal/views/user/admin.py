@@ -1,5 +1,6 @@
 import csv
 import json
+import re
 from http import HTTPStatus
 
 from django.conf import settings
@@ -10,6 +11,8 @@ from django.core.paginator import Paginator
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.defaultfilters import pluralize
+from django.utils.http import content_disposition_header
+from django.utils.text import Truncator
 from django.utils.timezone import localdate
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
@@ -234,16 +237,22 @@ def instrument_access_download(request):
     """The filtered students of the instrument access page, as a spreadsheet."""
     form = StudentSearchForm(request.GET)
     students = filtered_students(form)
-    response = HttpResponse(content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = (
-        f'attachment; filename="Instrument access {localdate()}.csv"'
+    filename = f"Instrument access {localdate()}"
+    if form.is_valid() and form.describe():
+        # the filters, as far as a file name can hold them
+        filters = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", form.describe())
+        filename += f" ({Truncator(filters).chars(150)})"
+    response = HttpResponse(
+        content_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": content_disposition_header(
+                as_attachment=True, filename=f"{filename}.csv"
+            )
+        },
     )
     # A byte order mark, so Excel reads names as UTF-8
     response.write("\ufeff")
     writer = csv.writer(response)
-    applied = form.applied() if form.is_valid() else []
-    writer.writerow(["Filters applied", *(applied or ["None (every active student)"])])
-    writer.writerow([])
     writer.writerow(
         [
             "Student",
